@@ -1,0 +1,34 @@
+board discord;
+board env;
+
+// A small Discord bot: it answers /ping. Put DISCORD_TOKEN=... in .env.
+
+fn s(text: str) -> String { String.from(text) }
+
+depart {
+    let token = env.get_or(s("DISCORD_TOKEN"), String.new());
+    if token.len() == 0 {
+        say("Put DISCORD_TOKEN=your token in the file .env, then start again");
+        return;
+    }
+    let bot = discord.bot(token);
+    let me = bot.me();
+    if !me.ok {
+        say("Discord does not accept the token: {me.error}");
+        return;
+    }
+    bot.register_command(me.id(), String.new(), discord.command(s("ping"), s("See whether the bot is awake")));
+    let mut gateway = discord.gateway(token, discord.intent_guilds());
+    let name = me.text(s("username"));
+    say("{name} is on the rails");
+    loop {
+        let e = gateway.next(30000);
+        if e.closed {
+            say("Discord closed the connection: {e.error}");
+            return;
+        }
+        if e.is_command() && e.command_name() == s("ping") {
+            bot.respond(e.interaction_id(), e.interaction_token(), discord.message().content(s("Choo choo! 🚂")));
+        }
+    }
+}

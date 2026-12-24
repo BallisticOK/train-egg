@@ -1,0 +1,12 @@
+freight {
+    name: "egg-workshop",
+    version: "0.1.0",
+    edition: "2026",
+
+    dependencies {
+        fs: "^0.1.1",
+        json: "^0.1.0",
+        process: "^0.2.0",
+        trainlink: "^0.1.1",
+    }
+}

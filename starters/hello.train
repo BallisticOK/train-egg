@@ -1,0 +1,3 @@
+depart {
+    say("Hello from Train!");
+}

@@ -1,0 +1,54 @@
+board env;
+board json;
+board net;
+
+// A small website. Change `page` to add pages.
+
+fn s(text: str) -> String { String.from(text) }
+
+struct Page { status: str, body: String }
+
+fn page(path: String) -> Page {
+    if path == s("/") { return Page { status: "200 OK", body: s("<h1>All aboard!</h1><p>This website is written in Train. <a href=\"/about\">About</a></p>") }; }
+    if path == s("/about") { return Page { status: "200 OK", body: s("<h1>About</h1><p>It runs on time.</p>") }; }
+    Page { status: "404 Not Found", body: s("<h1>404</h1><p>This train does not stop here.</p>") }
+}
+
+// The path in `GET /about?x=1 HTTP/1.1`.
+fn path_of(request: String) -> String {
+    let mut from: u64 = 0;
+    while from < request.len() && request.byte(from) != 32 { from += 1; }
+    from += 1;
+    let mut to = from;
+    while to < request.len() && request.byte(to) != 32 && request.byte(to) != 63 && request.byte(to) > 31 { to += 1; }
+    if to <= from || to >= request.len() { return s("/"); }
+    request.slice(from, to)
+}
+
+fn text_of(data: Vec<u8>) -> String {
+    let mut out = String.new();
+    for b in data { if b < 128 { out.push(b as char); } }
+    out
+}
+
+depart {
+    let port = json.parse(env.get_or(s("PORT"), s("8080"))).int(String.new()) as u64;
+    let server = net.listen(s("0.0.0.0"), port);
+    if !server.ok {
+        say("Cannot listen on port {port}");
+        return;
+    }
+    say("The website is open on port {port}");
+    loop {
+        let mut visitor = server.accept(1000);
+        if !visitor.ok { continue; }
+        let request = visitor.read(8192, 2000);
+        if request.ok && request.bytes.len() > 0 {
+            let path = path_of(text_of(request.bytes));
+            let p = page(path);
+            let body: String = "<!doctype html><meta charset=\"utf-8\"><title>My Train website</title>{p.body}";
+            visitor.write_text("HTTP/1.1 {p.status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {body.len()}\r\nConnection: close\r\n\r\n{body}");
+        }
+        visitor.close();
+    }
+}

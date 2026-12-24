@@ -1,0 +1,132 @@
+{
+    "_comment": "DO NOT EDIT: FILE GENERATED FOR PTERODACTYL PANEL IMPORT",
+    "meta": {
+        "version": "PTDL_v2",
+        "update_url": null
+    },
+    "exported_at": "2026-12-24T00:00:00+00:00",
+    "name": "Train",
+    "author": "39306849+BallisticOK@users.noreply.github.com",
+    "description": "Runs anything written in the Train language (https://trainlang.xyz): bots, websites and other programs. From a Git repository, uploaded files or a starter project.",
+    "features": null,
+    "docker_images": {
+        "Debian": "ghcr.io/parkervcp/yolks:debian"
+    },
+    "file_denylist": [],
+    "startup": "bash .train/start.sh",
+    "config": {
+        "files": "{}",
+        "startup": "{\"done\":\"[train] Departing\"}",
+        "logs": "{}",
+        "stop": "^C"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\n# Runs once, when the server is installed.\nset -euo pipefail\napt-get update -qq\napt-get install -y -qq --no-install-recommends ca-certificates curl git >/dev/null\nroot=\"${SERVER_ROOT:-/mnt/server}\"\nmkdir -p \"$root\" && cd \"$root\"\n\nif [ -n \"${GIT_ADDRESS:-}\" ]; then\n    if [ -d .git ]; then\n        echo \"There is a project here already; it is updated when the server starts\"\n    else\n        auth=()\n        if [ -n \"${ACCESS_TOKEN:-}\" ]; then\n            auth=(-c \"http.extraHeader=Authorization: Basic $(printf '%s:%s' \"${USERNAME:-git}\" \"$ACCESS_TOKEN\" | base64 | tr -d '\\n')\")\n        fi\n        branch=()\n        if [ -n \"${BRANCH:-}\" ]; then branch=(--branch \"$BRANCH\"); fi\n        rm -rf .clone\n        GIT_TERMINAL_PROMPT=0 git \"${auth[@]}\" clone --depth 1 \"${branch[@]}\" \"$GIT_ADDRESS\" .clone\n        # Uploaded files make way for the repository, but are kept; so are\n        # settings such as .env, which stay where they are.\n        if [ -n \"$(ls -A . | grep -v '^\\.' || true)\" ]; then\n            aside=\"before-git-$(date +%s)\"\n            mkdir \"$aside\"\n            for f in *; do [[ \"$f\" == before-git-* ]] || mv -- \"$f\" \"$aside/\"; done\n            echo \"The files that were here are in $aside now\"\n        fi\n        mv .clone/.git .git && rm -rf .clone\n        # Puts back every file of the repository.\n        git -c safe.directory=\"$PWD\" reset --quiet --hard\n    fi\nelif [ -z \"$(find . -maxdepth 3 -name manifest.freight -not -path './.train/*' -print -quit)\" ]; then\n    mkdir -p src\n    case \"${STARTER:-website}\" in\n    hello)\ncat > manifest.freight <<'MANIFEST'\nfreight {\n    name: \"my-hello\",\n    version: \"0.1.0\",\n    edition: \"2026\",\n}\nMANIFEST\ncat > src/main.train <<'MAIN'\ndepart {\n    say(\"Hello from Train!\");\n}\nMAIN\n    ;;\n    website)\ncat > manifest.freight <<'MANIFEST'\nfreight {\n    name: \"my-website\",\n    version: \"0.1.0\",\n    edition: \"2026\",\n\n    dependencies {\n        env: \"^0.2.0\",\n        json: \"^0.1.0\",\n        net: \"^0.1.1\",\n    }\n}\nMANIFEST\ncat > src/main.train <<'MAIN'\nboard env;\nboard json;\nboard net;\n\n// A small website. Change `page` to add pages.\n\nfn s(text: str) -> String { String.from(text) }\n\nstruct Page { status: str, body: String }\n\nfn page(path: String) -> Page {\n    if path == s(\"/\") { return Page { status: \"200 OK\", body: s(\"<h1>All aboard!</h1><p>This website is written in Train. <a href=\\\"/about\\\">About</a></p>\") }; }\n    if path == s(\"/about\") { return Page { status: \"200 OK\", body: s(\"<h1>About</h1><p>It runs on time.</p>\") }; }\n    Page { status: \"404 Not Found\", body: s(\"<h1>404</h1><p>This train does not stop here.</p>\") }\n}\n\n// The path in `GET /about?x=1 HTTP/1.1`.\nfn path_of(request: String) -> String {\n    let mut from: u64 = 0;\n    while from < request.len() && request.byte(from) != 32 { from += 1; }\n    from += 1;\n    let mut to = from;\n    while to < request.len() && request.byte(to) != 32 && request.byte(to) != 63 && request.byte(to) > 31 { to += 1; }\n    if to <= from || to >= request.len() { return s(\"/\"); }\n    request.slice(from, to)\n}\n\nfn text_of(data: Vec<u8>) -> String {\n    let mut out = String.new();\n    for b in data { if b < 128 { out.push(b as char); } }\n    out\n}\n\ndepart {\n    let port = json.parse(env.get_or(s(\"PORT\"), s(\"8080\"))).int(String.new()) as u64;\n    let server = net.listen(s(\"0.0.0.0\"), port);\n    if !server.ok {\n        say(\"Cannot listen on port {port}\");\n        return;\n    }\n    say(\"The website is open on port {port}\");\n    loop {\n        let mut visitor = server.accept(1000);\n        if !visitor.ok { continue; }\n        let request = visitor.read(8192, 2000);\n        if request.ok && request.bytes.len() > 0 {\n            let path = path_of(text_of(request.bytes));\n            let p = page(path);\n            let body: String = \"<!doctype html><meta charset=\\\"utf-8\\\"><title>My Train website</title>{p.body}\";\n            visitor.write_text(\"HTTP/1.1 {p.status}\\r\\nContent-Type: text/html; charset=utf-8\\r\\nContent-Length: {body.len()}\\r\\nConnection: close\\r\\n\\r\\n{body}\");\n        }\n        visitor.close();\n    }\n}\nMAIN\n    ;;\n    bot)\ncat > manifest.freight <<'MANIFEST'\nfreight {\n    name: \"my-bot\",\n    version: \"0.1.0\",\n    edition: \"2026\",\n\n    dependencies {\n        discord: \"^0.3.0\",\n        env: \"^0.2.0\",\n    }\n}\nMANIFEST\ncat > src/main.train <<'MAIN'\nboard discord;\nboard env;\n\n// A small Discord bot: it answers /ping. Put DISCORD_TOKEN=... in .env.\n\nfn s(text: str) -> String { String.from(text) }\n\ndepart {\n    let token = env.get_or(s(\"DISCORD_TOKEN\"), String.new());\n    if token.len() == 0 {\n        say(\"Put DISCORD_TOKEN=your token in the file .env, then start again\");\n        return;\n    }\n    let bot = discord.bot(token);\n    let me = bot.me();\n    if !me.ok {\n        say(\"Discord does not accept the token: {me.error}\");\n        return;\n    }\n    bot.register_command(me.id(), String.new(), discord.command(s(\"ping\"), s(\"See whether the bot is awake\")));\n    let mut gateway = discord.gateway(token, discord.intent_guilds());\n    let name = me.text(s(\"username\"));\n    say(\"{name} is on the rails\");\n    loop {\n        let e = gateway.next(30000);\n        if e.closed {\n            say(\"Discord closed the connection: {e.error}\");\n            return;\n        }\n        if e.is_command() && e.command_name() == s(\"ping\") {\n            bot.respond(e.interaction_id(), e.interaction_token(), discord.message().content(s(\"Choo choo! 🚂\")));\n        }\n    }\n}\nMAIN\n    ;;\n    none) echo \"Upload your project and start the server\" ;;\n    *) echo \"There is no starter called ${STARTER}\" >&2; exit 1 ;;\n    esac\nfi\n\nmkdir -p .train\ncat > .train/start.sh <<'START_SH'\n#!/bin/bash\n# Fetches Train when needed, updates and builds the project, and runs it.\n# With `install` it only fetches Train.\nhome=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")/..\" && pwd)\"\ncd \"$home\" || exit 1\nexport TRAIN_HOME=\"$home/.train\"\nsay() { echo \"[train] $*\"; }\n# Panels write a switch as 1 or as true.\non() { case \"${1,,}\" in 1|true|yes|on) true ;; *) false ;; esac; }\n\n# Settings from .env. What is set in the panel comes first.\nif [ -f .env ]; then\n    while IFS= read -r line || [ -n \"$line\" ]; do\n        line=\"${line%$'\\r'}\"\n        [[ \"$line\" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue\n        name=\"${BASH_REMATCH[2]}\" value=\"${BASH_REMATCH[3]}\"\n        value=\"${value%\"${value##*[![:space:]]}\"}\"\n        if [[ \"$value\" =~ ^\\\"(.*)\\\"$ || \"$value\" =~ ^\\'(.*)\\'$ ]]; then value=\"${BASH_REMATCH[1]}\"; fi\n        [ -n \"${!name:-}\" ] || export \"$name=$value\"\n    done < .env\nfi\n# Websites listen on the port the panel gave this server.\nexport PORT=\"${SERVER_PORT:-${PORT:-8080}}\"\n\n# ---- the toolchain ----\nreleases=https://github.com/cachenetworks/Train/releases\nwant=\"${TRAIN_VERSION:-latest}\"\nhave=\"$(cat .train/toolchain/VERSION.installed 2>/dev/null)\"\nif [ \"$want\" = latest ]; then\n    # `latest` leads to the page of the newest release, .../tag/v2.2.0\n    found=\"$(curl -fsSLI -m 20 -o /dev/null -w '%{url_effective}' \"$releases/latest\" | sed -n 's|.*/tag/v||p')\"\n    want=\"${found:-$have}\"\nfi\nwant=\"${want#v}\"\nif ! [[ \"$want\" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then\n    say \"Cannot tell which version of Train to use (\\\"$want\\\"). Set Train Version to one such as 2.2.0.\"\n    exit 1\nfi\nif [ \"$want\" != \"$have\" ]; then\n    say \"Fetching Train $want\"\n    file=\"train-$want-linux-x86_64.tar.gz\"\n    rm -rf .train/fetch && mkdir -p .train/fetch/new\n    if curl -fsSL -m 300 -o \".train/fetch/$file\" \"$releases/download/v$want/$file\" &&\n        sum=\"$(curl -fsSL -m 60 \"$releases/download/v$want/$file.sha256\" | tr -d '\\r' | cut -d' ' -f1)\" &&\n        [ -n \"$sum\" ] && echo \"$sum  .train/fetch/$file\" | sha256sum -c --quiet - &&\n        tar --no-same-owner -xzf \".train/fetch/$file\" -C .train/fetch/new --strip-components=1; then\n        echo \"$want\" > .train/fetch/new/VERSION.installed\n        rm -rf .train/toolchain && mv .train/fetch/new .train/toolchain\n    elif [ -n \"$have\" ]; then\n        say \"That did not work; staying with Train $have\"\n    else\n        say \"Could not fetch Train $want\"\n        exit 1\n    fi\n    rm -rf .train/fetch\nfi\nexport PATH=\"$home/.train/toolchain/bin:$PATH\"\n[ \"${1:-}\" = install ] && exit 0\n\n# ---- the project ----\nif [ -d .git ] && on \"${AUTO_UPDATE:-1}\"; then\n    say \"Updating from Git\"\n    auth=()\n    if [ -n \"${ACCESS_TOKEN:-}\" ]; then\n        auth=(-c \"http.extraHeader=Authorization: Basic $(printf '%s:%s' \"${USERNAME:-git}\" \"$ACCESS_TOKEN\" | base64 | tr -d '\\n')\")\n    fi\n    was=\"$(git rev-parse HEAD 2>/dev/null)\"\n    if GIT_TERMINAL_PROMPT=0 git \"${auth[@]}\" pull --quiet --ff-only; then\n        if [ \"$was\" = \"$(git rev-parse HEAD)\" ]; then say \"No news; at: $(git log -1 --format='%h %s')\"\n        else say \"Updated to: $(git log -1 --format='%h %s')\"; fi\n    else say \"The update failed; using what is here\"; fi\nfi\n# The program has no business with these.\nunset ACCESS_TOKEN USERNAME\n\ncd \"${PROJECT_DIR:-.}\" 2>/dev/null || { say \"There is no folder ${PROJECT_DIR}\"; exit 1; }\nif [ ! -f manifest.freight ]; then\n    say \"There is no manifest.freight here. Upload a Train project, or set Project Folder to the folder it is in.\"\n    exit 1\nfi\nname=\"$(sed -n 's/^[[:space:]]*name:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' manifest.freight | head -n 1)\"\nmode=debug flags=()\nif on \"${RELEASE:-1}\"; then mode=release flags=(--release); fi\nversion=\"$(cat \"$home/.train/toolchain/VERSION.installed\")\"\nprogram=\"build/$mode/$name\"\n# A fingerprint of everything that goes into the program: with nothing changed\n# since the last build there is nothing to build.\nfingerprint() {\n    { echo \"$version $mode $PWD\"\n      find \"$home\" \\( -name .train -o -name .git -o -name build -o -name \"before-git-*\" \\) -prune -o -type f \\\n          \\( -name '*.train' -o -name '*.carriage' -o -name '*.freight' -o -name freight.lock -o -path '*/src/*' \\) -print0 |\n          LC_ALL=C sort -z | xargs -0 sha256sum; } | sha256sum | cut -d' ' -f1\n}\nif [ -x \"$program\" ] && [ \"$(fingerprint)\" = \"$(cat \"build/$mode/.fingerprint\" 2>/dev/null)\" ]; then\n    say \"Nothing changed since the last build\"\nelse\n    say \"Building $name with Train $version. It is not running until this is done.\"\n    began=$SECONDS\n    # The compiler can be silent for long: show that it is still at work.\n    ( while sleep 15; do say \"Still building, $((SECONDS - began)) seconds so far\"; done ) &\n    ticker=$!\n    train build \"${flags[@]}\"\n    built=$?\n    kill \"$ticker\" 2>/dev/null\n    wait \"$ticker\" 2>/dev/null\n    if [ \"$built\" = 0 ]; then\n        say \"Built in $((SECONDS - began)) seconds\"\n        # The build may have written freight.lock, which counts too.\n        fingerprint > \"build/$mode/.fingerprint\"\n    elif [ -x \"$program\" ]; then say \"The build failed; running the last one that worked\"\n    else say \"The build failed\"; exit 1; fi\nfi\nsay \"Departing: $name is running now\"\n# RUN_ARGS is split at spaces on purpose.\n# shellcheck disable=SC2086\nexec \"./$program\" ${RUN_ARGS:-}\nSTART_SH\n# Not part of anyone's project.\nif [ -d .git ]; then\n    for line in .train/ .env build/ before-git-*/; do grep -qxF \"$line\" .git/info/exclude 2>/dev/null || echo \"$line\" >> .git/info/exclude; done\nfi\nbash .train/start.sh install\necho \"All aboard: the server is ready to start\"\n",
+            "container": "debian:bookworm-slim",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "Git Repository",
+            "description": "The https address of a repository to run. Empty to upload files or to use a starter.",
+            "env_variable": "GIT_ADDRESS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:255",
+            "field_type": "text"
+        },
+        {
+            "name": "Git Branch",
+            "description": "Empty for the main one.",
+            "env_variable": "BRANCH",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:100",
+            "field_type": "text"
+        },
+        {
+            "name": "Git Username",
+            "description": "Only for private repositories.",
+            "env_variable": "USERNAME",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:255",
+            "field_type": "text"
+        },
+        {
+            "name": "Git Access Token",
+            "description": "Only for private repositories. The program does not get to see it.",
+            "env_variable": "ACCESS_TOKEN",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:512",
+            "field_type": "text"
+        },
+        {
+            "name": "Auto Update",
+            "description": "Pull the newest code from Git at every start.",
+            "env_variable": "AUTO_UPDATE",
+            "default_value": "1",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|boolean",
+            "field_type": "text"
+        },
+        {
+            "name": "Starter",
+            "description": "What to create on install when there is no repository and no project yet: website, bot, hello or none.",
+            "env_variable": "STARTER",
+            "default_value": "website",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:website,bot,hello,none",
+            "field_type": "text"
+        },
+        {
+            "name": "Project Folder",
+            "description": "The folder with manifest.freight. A dot for the main folder.",
+            "env_variable": "PROJECT_DIR",
+            "default_value": ".",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:255",
+            "field_type": "text"
+        },
+        {
+            "name": "Program Arguments",
+            "description": "Handed to the program, separated by spaces.",
+            "env_variable": "RUN_ARGS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:500",
+            "field_type": "text"
+        },
+        {
+            "name": "Release Build",
+            "description": "Build with optimisations.",
+            "env_variable": "RELEASE",
+            "default_value": "1",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|boolean",
+            "field_type": "text"
+        },
+        {
+            "name": "Train Version",
+            "description": "latest, or a version such as 2.2.0.",
+            "env_variable": "TRAIN_VERSION",
+            "default_value": "latest",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:20",
+            "field_type": "text"
+        }
+    ]
+}

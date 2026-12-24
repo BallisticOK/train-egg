@@ -1,0 +1,168 @@
+board fs;
+board json;
+board process;
+board trainlink.words;
+
+// Lays the two eggs: egg-train.json, with everything, and
+// official/egg-train-generic.json, by the rules of pterodactyl/generic-eggs.
+// Run `train depart` in this folder after every change.
+
+fn s(t: str) -> String { String.from(t) }
+
+fn read(path: String) -> String {
+    let file = fs.read_text(path);
+    if !file.ok {
+        say("Cannot read {path}");
+        process.exit(1);
+    }
+    words.replace(file.text, s("\r"), String.new())
+}
+
+// The text without the line break at its end.
+fn body(path: String) -> String {
+    let t = read(path);
+    if t.len() > 0 && t.byte(t.len() - 1) == 10 { return t.slice(0, t.len() - 1); }
+    t
+}
+
+fn manifest(name: String, needs: Vec<str>) -> String {
+    let mut out: String = "freight {{\n    name: \"my-{name}\",\n    version: \"0.1.0\",\n    edition: \"2026\",\n";
+    if needs.len() > 0 {
+        out.push_str("\n    dependencies {{\n");
+        for x in needs {
+            let line: String = "        {x},\n";
+            out.push_str(line);
+        }
+        out.push_str("    }}\n");
+    }
+    out.push('}');
+    out
+}
+
+fn website_needs() -> Vec<str> {
+    let mut v: Vec<str> = Vec.new();
+    v.push("env: \"^0.2.0\"");
+    v.push("json: \"^0.1.0\"");
+    v.push("net: \"^0.1.1\"");
+    v
+}
+fn bot_needs() -> Vec<str> {
+    let mut v: Vec<str> = Vec.new();
+    v.push("discord: \"^0.3.0\"");
+    v.push("env: \"^0.2.0\"");
+    v
+}
+
+// One branch of the installer's `case`.
+fn starter(name: str, needs: Vec<str>) -> String {
+    "    {name})\ncat > manifest.freight <<'MANIFEST'\n{manifest(s(name), needs)}\nMANIFEST\ncat > src/main.train <<'MAIN'\n{body(starter_file(name))}\nMAIN\n    ;;"
+}
+fn starter_file(name: str) -> String { "../starters/{name}.train" }
+
+fn variable(name: str, key: str, value: str, rules: str, about: str) -> String {
+    json.object().set_string(s("name"), s(name)).set_string(s("description"), s(about)).set_string(s("env_variable"), s(key)).set_string(s("default_value"), s(value))
+    .set_bool(s("user_viewable"), true).set_bool(s("user_editable"), true).set_string(s("rules"), s(rules)).set_string(s("field_type"), s("text")).end()
+}
+
+struct Egg { name: str, about: str, author: str, label: str, image: str, installer: str, startup: String, ready: String, script: String, variables: Vec<String> }
+
+fn lay(e: Egg) -> String {
+    let meta = json.object().set_string(s("version"), s("PTDL_v2")).set_null(s("update_url")).end();
+    let ready = json.object().set_raw(s("done"), e.ready).end();
+    let config = json.object().set_string(s("files"), s("{{}}")).set_string(s("startup"), ready).set_string(s("logs"), s("{{}}")).set_string(s("stop"), s("^C")).end();
+    let install = json.object().set_string(s("script"), e.script).set_string(s("container"), s(e.installer)).set_string(s("entrypoint"), s("bash")).end();
+    let mut list = json.array();
+    for v in e.variables { list = list.add_raw(v); }
+    json.object().set_string(s("_comment"), s("DO NOT EDIT: FILE GENERATED FOR PTERODACTYL PANEL IMPORT")).set_raw(s("meta"), meta)
+    .set_string(s("exported_at"), s("2026-12-24T00:00:00+00:00")).set_string(s("name"), s(e.name)).set_string(s("author"), s(e.author)).set_string(s("description"), s(e.about))
+    .set_null(s("features")).set_raw(s("docker_images"), json.object().set_string(s(e.label), s(e.image)).end()).set_raw(s("file_denylist"), s("[]"))
+    .set_string(s("startup"), e.startup).set_raw(s("config"), config).set_raw(s("scripts"), json.object().set_raw(s("installation"), install).end())
+    .set_raw(s("variables"), list.end()).end()
+}
+
+// JSON with a line for every value.
+fn pretty(d: json.Doc, node: i64, deep: i64) -> String {
+    let open = d.is_object(node);
+    if (!open && !d.is_array(node)) || d.len(node) == 0 { return d.write(node); }
+    let mut margin = s("\n");
+    let mut i: i64 = 0;
+    while i < deep {
+        margin.push_str("    ");
+        i += 1;
+    }
+    let mut out = s("[");
+    if open { out = s("{{"); }
+    let mut c = d.first_child(node);
+    while c >= 0 {
+        out.push_str(margin);
+        out.push_str("    ");
+        if open {
+            out.push_str(json.quote(d.key(c)));
+            out.push_str(": ");
+        }
+        out.push_str(pretty(d, c, deep + 1));
+        c = d.next_sibling(c);
+        if c >= 0 { out.push(','); }
+    }
+    out.push_str(margin);
+    if open { out.push('}'); } else { out.push(']'); }
+    out
+}
+
+fn save(path: String, egg: String) {
+    let d = json.parse(egg);
+    if !d.ok || !fs.write_text(path, "{pretty(d, d.root(), 0)}\n") {
+        say("Could not write {path}");
+        process.exit(1);
+    }
+    say("{path} is ready");
+}
+
+fn author() -> str { "39306849+BallisticOK@users.noreply.github.com" }
+
+fn git_variables(auto: str, token: str) -> Vec<String> {
+    let mut v: Vec<String> = Vec.new();
+    v.push(variable("Git Repository", "GIT_ADDRESS", "", "nullable|string|max:255", "The https address of a repository to run. Empty to upload files or to use a starter."));
+    v.push(variable("Git Branch", "BRANCH", "", "nullable|string|max:100", "Empty for the main one."));
+    v.push(variable("Git Username", "USERNAME", "", "nullable|string|max:255", "Only for private repositories."));
+    v.push(variable("Git Access Token", "ACCESS_TOKEN", "", "nullable|string|max:512", token));
+    v.push(variable("Auto Update", "AUTO_UPDATE", auto, "required|boolean", "Pull the newest code from Git at every start."));
+    v
+}
+
+fn full() -> Egg {
+    let mut cases = starter("hello", Vec.new());
+    cases.push('\n');
+    cases.push_str(starter("website", website_needs()));
+    cases.push('\n');
+    cases.push_str(starter("bot", bot_needs()));
+    let mut script = words.replace(read(s("../install.sh")), s("@STARTERS@"), cases);
+    script = words.replace(script, s("@START@"), body(s("../start.sh")));
+    let mut v = git_variables("1", "Only for private repositories. The program does not get to see it.");
+    v.push(variable("Starter", "STARTER", "website", "required|string|in:website,bot,hello,none", "What to create on install when there is no repository and no project yet: website, bot, hello or none."));
+    v.push(variable("Project Folder", "PROJECT_DIR", ".", "required|string|max:255", "The folder with manifest.freight. A dot for the main folder."));
+    v.push(variable("Program Arguments", "RUN_ARGS", "", "nullable|string|max:500", "Handed to the program, separated by spaces."));
+    v.push(variable("Release Build", "RELEASE", "1", "required|boolean", "Build with optimisations."));
+    v.push(variable("Train Version", "TRAIN_VERSION", "latest", "required|string|max:20", "latest, or a version such as 2.2.0."));
+    Egg {
+        name: "Train", author: author(), label: "Debian", image: "ghcr.io/parkervcp/yolks:debian", installer: "debian:bookworm-slim", startup: s("bash .train/start.sh"), ready: s("\"[train] Departing\""), script: script, variables: v,
+        about: "Runs anything written in the Train language (https://trainlang.xyz): bots, websites and other programs. From a Git repository, uploaded files or a starter project.",
+    }
+}
+
+fn official() -> Egg {
+    let mut script = words.replace(read(s("../official/install.sh")), s("@MANIFEST@"), manifest(s("website"), website_needs()));
+    script = words.replace(script, s("@MAIN@"), body(starter_file("website")));
+    let mut v = git_variables("0", "Only for private repositories.");
+    v.push(variable("Train Version", "TRAIN_VERSION", "latest", "required|string|max:20", "latest, or a version such as 2.2.0. Reinstall the server to change it."));
+    Egg {
+        name: "train generic", author: author(), label: "Debian", image: "ghcr.io/pterodactyl/yolks:debian_bookworm", installer: "ghcr.io/pterodactyl/installers:debian_bookworm", ready: s("[\"change this part\",\"The website is open on port\"]"), script: script, variables: v,
+        startup: s("if [[ -d .git ]] && [[ {{{{AUTO_UPDATE}}}} == \"1\" ]]; then git pull; fi; export TRAIN_HOME=/home/container/.train PORT={{{{SERVER_PORT}}}}; .train/toolchain/bin/train depart --release"),
+        about: "Runs programs written in the Train language (https://trainlang.xyz).",
+    }
+}
+
+depart {
+    save(s("../egg-train.json"), lay(full()));
+    save(s("../official/egg-train-generic.json"), lay(official()));
+}
