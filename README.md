@@ -1,5 +1,7 @@
 # Train egg for Pterodactyl
 
+[![Made with Train](https://raw.githubusercontent.com/BallisticOK/trainlink/main/assets/made-with-train.svg)](https://trainlang.xyz)
+
 Runs anything made in [Train](https://trainlang.xyz): websites, bots, programs.
 It works like the Node.js and Python eggs: point a server at a Git repository or
 upload your files, and press Start. x86-64 machines only.
